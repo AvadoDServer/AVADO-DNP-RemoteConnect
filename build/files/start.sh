@@ -18,7 +18,21 @@
 # and exit instead.
 trap 'supervisorctl shutdown >/dev/null 2>&1; exit 0' TERM INT
 
-rm -f /var/lib/zerotier-one/local.conf
+# ZeroTier's port mapper (UPnP / NAT-PMP, every few minutes) crashed
+# zerotier-one inside musl's sscanf: "general protection fault ... in
+# ld-musl-x86_64.so.1", every ~10 minutes on boxes behind some routers, and
+# each crash dropped every remote connection. Its scanf calls are the only
+# ones ZeroTier makes while running, so turn port mapping off (the workaround
+# ZeroTier gives in zerotier/ZeroTierOne#2332). Remote access still works:
+# ZeroTier punches through NAT on its own, or relays.
+mkdir -p /var/lib/zerotier-one
+cat > /var/lib/zerotier-one/local.conf <<'EOF'
+{
+  "settings": {
+    "portMappingEnabled": false
+  }
+}
+EOF
 
 echo "Starting supervisord"
 supervisord -c /etc/supervisord.conf
