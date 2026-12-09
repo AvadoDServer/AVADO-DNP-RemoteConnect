@@ -1,7 +1,7 @@
 {
   "name": "remoteconnect.avado.dnp.dappnode.eth",
-  "version": "0.0.53",
-  "upstream": "1.16.0",
+  "version": "0.0.54",
+  "upstream": "1.16.2",
   "title": "Remote Access",
   "description": "Remote Access",
   "autoupdate": true,

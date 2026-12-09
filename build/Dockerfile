@@ -35,12 +35,19 @@ RUN yarn install --frozen-lockfile --network-timeout 600000
 RUN NODE_OPTIONS=--openssl-legacy-provider yarn build
 
 
+# Node 22 for the monitor: its web server (restify -> spdy -> http-deceiver)
+# needs process.binding('http_parser'), which Node 24 and newer no longer
+# have, and Alpine's own nodejs package in the zerotier image is Node 26.
+# This image is on the same Alpine release as zyclonite/zerotier:1.16.2.
+FROM --platform=linux/amd64 node:22.23.5-alpine AS node22
+
 # FROM --platform=linux/amd64 ${ALPINE_IMAGE}:${ALPINE_VERSION}
-FROM --platform=linux/amd64 zyclonite/zerotier:1.16.0
+FROM --platform=linux/amd64 zyclonite/zerotier:1.16.2
 
 # COPY --from=builder /src/zerotier-one /usr/sbin/
+COPY --from=node22 /usr/local/bin/node /usr/local/bin/node
 
-RUN apk add --no-cache --purge --clean-protected --update libc6-compat libstdc++ supervisor nodejs nginx bash iptables \
+RUN apk add --no-cache --purge --clean-protected --update libc6-compat libstdc++ libgcc supervisor nginx bash iptables \
   && mkdir -p /var/lib/zerotier-one \
   # && ln -s /usr/sbin/zerotier-one /usr/sbin/zerotier-idtool \
   # && ln -s /usr/sbin/zerotier-one /usr/sbin/zerotier-cli \
