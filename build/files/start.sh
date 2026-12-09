@@ -18,21 +18,11 @@
 # and exit instead.
 trap 'supervisorctl shutdown >/dev/null 2>&1; exit 0' TERM INT
 
-# ZeroTier's port mapper (UPnP / NAT-PMP, every few minutes) crashed
-# zerotier-one inside musl's sscanf: "general protection fault ... in
-# ld-musl-x86_64.so.1", every ~10 minutes on boxes behind some routers, and
-# each crash dropped every remote connection. Its scanf calls are the only
-# ones ZeroTier makes while running, so turn port mapping off (the workaround
-# ZeroTier gives in zerotier/ZeroTierOne#2332). Remote access still works:
-# ZeroTier punches through NAT on its own, or relays.
-mkdir -p /var/lib/zerotier-one
-cat > /var/lib/zerotier-one/local.conf <<'EOF'
-{
-  "settings": {
-    "portMappingEnabled": false
-  }
-}
-EOF
+# ZeroTier's default settings, port mapping (UPnP / NAT-PMP) included: it
+# helps the owner's devices connect directly. 0.0.54 turned port mapping off
+# for a crash it did not cause; the crash came from the watchdog below
+# restarting ZeroTier (see watchdog.sh).
+rm -f /var/lib/zerotier-one/local.conf
 
 echo "Starting supervisord"
 supervisord -c /etc/supervisord.conf
@@ -84,16 +74,11 @@ iptables -A FORWARD -i $ZTDEV -o eth0 -j ACCEPT
 # Allow SSH access through container
 iptables -t nat -A PREROUTING -p tcp --dport 22 -j DNAT --to-destination `/sbin/ip route|awk '/default/ { print $3 }'`:22
 
+# Restarts ZeroTier only when it is stuck, never because its root servers
+# are slow to answer (see watchdog.sh)
+. /opt/watchdog.sh
 while :; do
-  if [[ -z $(zerotier-cli info | grep "ONLINE") ]]; then
-    echo "Zerotier disconnected - restarting"
-    supervisorctl restart zerotier
-    echo "restarted zerotier"
-    sleep 10
-  else
-    echo "Zerotier connected"
-  fi
-  echo "sleeping"
+  zt_watchdog_check
   # In the background so the trap above can run while we wait
   sleep 300 &
   wait $!
