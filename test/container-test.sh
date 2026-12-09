@@ -4,10 +4,11 @@
 #   docker buildx build --platform linux/amd64 -t rc-test --load build/
 #   test/container-test.sh rc-test 1.16.2
 # Usage: container-test.sh <image> [expected zerotier version]
-# Checks: ZeroTier runs with port mapping (UPnP/NAT-PMP) off, the version,
-# the network controller answers and can create a network and a member,
-# the monitor (wizard API) answers, local.conf survives a restart, and
-# docker stop is quick. Exit code 0 = all passed.
+# Checks: ZeroTier runs with its default settings (port mapping on), the
+# version, the network controller answers and can create a network and a
+# member, the monitor (wizard API) answers, the watchdog leaves a running
+# ZeroTier alone, ZeroTier survives restarts without crashing, and docker
+# stop is quick. Watchdog decisions: test/watchdog-test.sh. Exit code 0 = all passed.
 IMG=$1; WANT=${2:-}
 N=rc-test-$$; V=rc-test-vol-$$; D=rc-test-data-$$
 fail=0; ok() { echo "PASS $*"; }; bad() { echo "FAIL $*"; fail=1; }
@@ -22,7 +23,7 @@ wait_up() {
 }
 check_pm() {
   pm=$(docker exec $N sh -c 'zerotier-cli -j info' | tr -d ' \n' | grep -o '"portMappingEnabled":[a-z]*' | cut -d: -f2)
-  [ "$pm" = false ] && ok "$1: port mapping off" || bad "$1: port mapping is '$pm', want false"
+  [ "$pm" = true ] && ok "$1: port mapping on (ZeroTier default)" || bad "$1: port mapping is '$pm', want true"
 }
 
 run "$IMG" || { echo "FAIL could not start $IMG"; exit 1; }
@@ -48,6 +49,24 @@ NET=$(api "/controller/network/${ID}______" '{}' | tr -d ' \n' | grep -o '"id":"
 [ -n "$NET" ] && ok "controller created network $NET" || bad "controller could not create a network"
 [ -z "$NET" ] || api "/controller/network/$NET/member/0123456789" '{"authorized":true}' | grep -q '"authorized": *true' \
   && ok "controller added a member" || bad "controller could not add a member"
+
+# The monitor creates the box's own network and joins it, so start.sh gets
+# its ZeroTier IP and reaches the watchdog loop
+wd() { docker logs $N 2>&1 | grep -E "^ZeroTier (online|root servers|is not)" | head -1; }
+for i in $(seq 1 60); do [ -n "$(wd)" ] && break; sleep 2; done
+[ -n "$(wd)" ] && ok "start.sh runs the watchdog: $(wd)" || { bad "start.sh never reached the watchdog"; docker logs --tail 15 $N; }
+docker inspect -f '{{.State.Running}}' $N | grep -q true && ok "container still running" || bad "container exited"
+
+# The watchdog, with the real zerotier-cli, must not restart a running ZeroTier
+zpid() { docker exec $N sh -c 'pidof zerotier-one'; }
+p0=$(zpid); out=$(docker exec $N bash -c '. /opt/watchdog.sh && zt_watchdog_check')
+[ "$(zpid)" = "$p0" ] && ok "watchdog left ZeroTier running: $out" || bad "watchdog restarted ZeroTier: $out"
+
+# Restarts must not crash ZeroTier (1.16.0 sometimes crashed while stopping)
+for i in 1 2 3 4 5; do docker exec $N supervisorctl restart zerotier >/dev/null 2>&1; sleep 3; done
+wait_up && ok "zerotier answers after 5 restarts" || bad "zerotier down after restarts"
+c=$(docker logs $N 2>&1 | grep -cE "SIGSEGV|SIGBUS|SIGABRT|core dumped")
+[ "$c" = 0 ] && ok "no crash in 5 restarts" || bad "$c crash(es) in 5 restarts"
 
 t0=$(date +%s); docker stop -t 180 $N >/dev/null; t=$(( $(date +%s) - t0 ))
 [ $t -lt 20 ] && ok "docker stop took ${t}s" || bad "docker stop took ${t}s"

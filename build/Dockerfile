@@ -59,6 +59,7 @@ COPY --from=builder-nodejs /usr/src/wizard/build /usr/www/wizard
 COPY files/nginx.conf /etc/nginx/nginx.conf
 COPY files/supervisord.conf /etc/supervisord.conf
 COPY files/start.sh /opt/start.sh
+COPY files/watchdog.sh /opt/watchdog.sh
 RUN chmod 755 /opt/start.sh
 COPY files/route.list /opt/route.list
 
