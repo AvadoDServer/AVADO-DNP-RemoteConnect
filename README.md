@@ -18,3 +18,7 @@ Then run the new version on a test box for at least an hour and check that nothi
 docker logs --since 1h DAppNodeCore-remoteconnect.avado.dnp.dappnode.eth 2>&1 | grep -E "Restarting ZeroTier|spawned: 'zerotier'"
 journalctl -k --since -1h | grep -E "traps:|segfault"
 ```
+
+## Licence
+
+AVADO's own code in this repository is licensed under the [GNU General Public License v3.0](LICENSE). Programs and files from other projects that are used or packaged here keep their own licences.
