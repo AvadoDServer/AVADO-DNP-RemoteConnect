@@ -1,8 +1,7 @@
 const fs = require('fs');
 const path = require("path");
 const restify = require("restify");
-// const corsMiddleware = require("restify-cors-middleware");
-const corsMiddleware = require('restify-cors-middleware2')
+const { refusal } = require("./request-guard");
 const Controller = require('./zerotier-controller');
 const Service = require('zerotier-service');
 const JSONdb = require('simple-json-db');
@@ -26,10 +25,13 @@ const db = new JSONdb(databaseFile);
 const authToken = fs.readFileSync(authTokenFilePath, 'utf8');
 
 // ZT controller manages creating networks & managing members
-const controller = new Controller({ authToken });
+// 127.0.0.1, not "localhost": Node connects to ::1 first, and after a few calls
+// ZeroTier could not restart ("cannot bind to local control interface port 9993")
+const host = '127.0.0.1';
+const controller = new Controller({ authToken, host });
 
 // ZT service manages network connections
-const service = new Service({ authToken });
+const service = new Service({ authToken, host });
 
 const config = {
     dataDir: dataDir,
@@ -45,33 +47,22 @@ const server = restify.createServer({
     version: "1.0.0"
 });
 
-const cors = corsMiddleware({
-    preflightMaxAge: 5, //Optional
-    origins: [
-        /^http:\/\/localhost(:[\d]+)?$/,
-        "http://*.ava.do:80",
-        "http://*.ava.do",
-    ]
+// Before routing, so it also covers unknown paths and preflights. There is no
+// CORS: the page and this API share one address (nginx passes /api/ on here).
+server.pre((req, res, next) => {
+    const reason = refusal(req);
+    if (!reason) return next();
+    console.log(`refused ${req.method} ${req.path()}: ${reason}`);
+    res.send(403, { message: reason });
+    return next(false);
 });
-
-server.pre(cors.preflight);
-server.use(cors.actual);
 server.use(restify.plugins.bodyParser());
 
 require("./routes-db")(server, config);
 require("./routes-zt")(server, config);
 
-// receive ping of client
-server.get("/ping", async (req, res) => {
-    if (!req.connection.remoteAddress) {
-        return res.send(400);
-    }
-    const pingTime = Date.now();
-    console.log(`received ping from ${req.connection.remoteAddress} (${pingTime})`);
-
-    db.set(`ping-${req.connection.remoteAddress}`, pingTime);
-    return res.send(200);
-});
+// answers when the monitor runs (used by test/container-test.sh)
+server.get("/ping", async (req, res) => res.send(200));
 
 async function startServer() {
     const { createNetwork } = require("./util/zt")(config);
@@ -85,7 +76,8 @@ async function startServer() {
         console.log(`Existing AVADO ZT network found - id is ${db.get('networkid')}`);
     }
 
-    server.listen(81, function () {
+    // nginx on port 80 is the only way in
+    server.listen(81, "127.0.0.1", function () {
         console.log("%s listening at %s", server.name, server.url);
     });
 }

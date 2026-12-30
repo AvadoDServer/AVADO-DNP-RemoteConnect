@@ -7,7 +7,8 @@
 # Checks: ZeroTier runs with its default settings (port mapping on), the
 # version, the network controller answers and can create a network and a
 # member, the monitor (wizard API) answers, the watchdog leaves a running
-# ZeroTier alone, ZeroTier survives restarts without crashing, and docker
+# ZeroTier alone, only the Remote Connect page can allow a device
+# (test/api-test.js), ZeroTier survives restarts without crashing, and docker
 # stop is quick. Watchdog decisions: test/watchdog-test.sh. Exit code 0 = all passed.
 IMG=$1; WANT=${2:-}
 N=rc-test-$$; V=rc-test-vol-$$; D=rc-test-data-$$
@@ -62,8 +63,26 @@ zpid() { docker exec $N sh -c 'pidof zerotier-one'; }
 p0=$(zpid); out=$(docker exec $N bash -c '. /opt/watchdog.sh && zt_watchdog_check')
 [ "$(zpid)" = "$p0" ] && ok "watchdog left ZeroTier running: $out" || bad "watchdog restarted ZeroTier: $out"
 
+# Only the Remote Connect page may change the allowed devices
+docker cp "$(dirname "$0")/api-test.js" $N:/tmp/api-test.js >/dev/null
+docker exec $N node /tmp/api-test.js || fail=1
+IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $N)
+docker run --rm --platform linux/amd64 --entrypoint wget "$IMG" -q -T 5 -O /dev/null "http://$IP:80/" && ok "other containers reach the page" || bad "the page does not answer"
+docker run --rm --platform linux/amd64 --entrypoint nc "$IMG" -z -w 5 "$IP" 80 && ok "port 80 is open (control for the next check)" || bad "port 80 is closed"
+docker run --rm --platform linux/amd64 --entrypoint nc "$IMG" -z -w 5 "$IP" 81 && bad "port 81 is still open" || ok "port 81 is closed to others"
+docker logs $N 2>&1 | grep -qF "$TOK" && bad "the ZeroTier token is in the log" || ok "the ZeroTier token is not in the log"
+m=$(docker exec $N stat -c %a /data/authtoken.secret); [ "$m" = 600 ] && ok "token file is private" || bad "token file mode is $m"
+docker exec $N addmember 00000000aa >/dev/null 2>&1
+own=$(docker exec $N getnetwork)
+api "/controller/network/$own/member/00000000aa" | grep -q '"authorized": *true' && ok "addmember (command line on the box) works" || bad "addmember does not work"
+
 # Restarts must not crash ZeroTier (1.16.0 sometimes crashed while stopping)
-for i in 1 2 3 4 5; do docker exec $N supervisorctl restart zerotier >/dev/null 2>&1; sleep 3; done
+# or could not start again after the page was used (localhost = ::1, until 0.0.55)
+r=0; for i in 1 2 3 4 5; do
+  p0=$(zpid); docker exec $N supervisorctl restart zerotier 2>&1 | grep -q "zerotier: started" || r=1; sleep 3
+  p1=$(zpid); [ -n "$p1" ] && [ "$p1" != "$p0" ] || r=1
+done
+[ $r = 0 ] && ok "5 restarts all worked" || bad "a restart did not work: $(docker exec $N supervisorctl status zerotier)"
 wait_up && ok "zerotier answers after 5 restarts" || bad "zerotier down after restarts"
 c=$(docker logs $N 2>&1 | grep -cE "SIGSEGV|SIGBUS|SIGABRT|core dumped")
 [ "$c" = 0 ] && ok "no crash in 5 restarts" || bad "$c crash(es) in 5 restarts"

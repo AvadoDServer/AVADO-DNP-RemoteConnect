@@ -10,7 +10,7 @@ docker buildx build --platform linux/amd64 -t rc-test --load build/
 test/container-test.sh rc-test 1.16.2
 ```
 
-The watchdog test checks when the watchdog restarts ZeroTier: never because the ZeroTier root servers are slow to answer (OFFLINE), only when ZeroTier stops answering or stays OFFLINE for an hour with no device connected. The container test checks that ZeroTier runs with its default settings, the controller can create a network and add a member, the wizard API answers, start.sh reaches the watchdog, restarts don't crash ZeroTier, settings survive a restart and `docker stop` is quick.
+The watchdog test checks when the watchdog restarts ZeroTier: never because the ZeroTier root servers are slow to answer (OFFLINE), only when ZeroTier stops answering or stays OFFLINE for an hour with no device connected. The container test also runs `test/api-test.js`: only the Remote Connect page itself may change which devices are allowed, never another website. It checks that ZeroTier runs with its default settings, the controller can create a network and add a member, the wizard API answers, start.sh reaches the watchdog, restarts don't crash ZeroTier, settings survive a restart and `docker stop` is quick.
 
 Then run the new version on a test box for at least an hour and check that nothing restarts or crashes ZeroTier:
 

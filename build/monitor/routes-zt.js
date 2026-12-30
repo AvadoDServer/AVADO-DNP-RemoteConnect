@@ -3,6 +3,7 @@ var errs = require('restify-errors');
 module.exports = (server, config) => {
 
     const zt = require("./util/zt")(config);
+    const isDeviceId = (id) => /^[0-9a-f]{10}$/.test(id);
 
     // ************************************************************************
     // ZT network
@@ -33,11 +34,11 @@ module.exports = (server, config) => {
     });
 
     // allow nodeid access to this network
-    server.get("/network/add/:nodeid", async (req, res) => {
+    server.post("/network/add/:nodeid", async (req, res) => {
         if (!config.db.get("networkid")) {
             return res.send(404);
         }
-        if (!req.params.nodeid) {
+        if (!isDeviceId(req.params.nodeid)) {
             return res.send(400);
         }
 
@@ -56,11 +57,11 @@ module.exports = (server, config) => {
     });
 
     // disallow nodeid access to this network
-    server.get("/network/remove/:nodeid", async (req, res) => {
+    server.post("/network/remove/:nodeid", async (req, res) => {
         if (!config.db.get("networkid")) {
             return res.send(404);
         }
-        if (!req.params.nodeid) {
+        if (!isDeviceId(req.params.nodeid)) {
             return res.send(400);
         }
         try {
@@ -78,11 +79,11 @@ module.exports = (server, config) => {
     });
 
     // delete nodeid from network altogether
-    server.get("/network/delete/:nodeid", async (req, res) => {
+    server.post("/network/delete/:nodeid", async (req, res) => {
         if (!config.db.get("networkid")) {
             return res.send(404);
         }
-        if (!req.params.nodeid) {
+        if (!isDeviceId(req.params.nodeid)) {
             return res.send(400);
         }
 
@@ -115,6 +116,9 @@ module.exports = (server, config) => {
 
     // set network name
     server.post("/network/setname", async (req, res) => {
+        if (!req.body || typeof req.body.name !== "string") {
+            return res.send(400);
+        }
         const networkId = config.db.get("networkid");
         console.log(`Changing network ${networkId}'s name to ${req.body.name}`);
         await config.ztController.postNetwork(networkId, { name: req.body.name });

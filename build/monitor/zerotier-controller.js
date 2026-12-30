@@ -45,7 +45,7 @@ class Service {
                     'X-ZT1-AUTH': this.authToken, // Custom header
                 },
             };
-            console.log(`GET request`, options);
+            console.log(`GET ${opts.path}`); // never the options: they hold the secret token
             const req = http.request(options, (res) => {
                 let data = '';
 
