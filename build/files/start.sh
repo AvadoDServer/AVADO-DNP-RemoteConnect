@@ -39,7 +39,7 @@ echo "ZT network keys found!"
 sleep 5
 
 cp $FILE /data/authtoken.secret
-chmod 644 /data/authtoken.secret
+chmod 600 /data/authtoken.secret
 
 # start the monitoring webservice
 echo "Starting monitoring webservice"

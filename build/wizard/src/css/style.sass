@@ -83,7 +83,7 @@ a:hover
   background-color: transparent
   color: var(--fg)
 
-.content table th, .table th, .table thead th
+.content table th, .content table thead th, .table th, .table thead th
   color: var(--fg-muted)
   font-size: 0.75rem
   font-weight: 600
@@ -139,3 +139,12 @@ input[type="checkbox"]
   width: 1rem
   height: 1rem
   accent-color: var(--accent)
+
+// "Your change was not saved"
+.problem
+  color: var(--danger)
+  font-weight: 600
+
+// on a phone the Remove button would be outside the screen
+.card-table
+  overflow-x: auto

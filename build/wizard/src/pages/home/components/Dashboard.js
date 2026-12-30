@@ -2,7 +2,6 @@ import React from "react";
 import spinner from "../../../assets/spinner.svg";
 import API from "../../../util/API";
 import CTE from "react-click-to-edit";
-import update from 'immutability-helper';
 import { CopyToClipboard } from 'react-copy-to-clipboard';
 // import downloadandroid from "../../../assets/download-android.svg";
 // import downloadios from "../../../assets/download-ios.svg";
@@ -41,6 +40,7 @@ const Comp = () => {
     const [showSpinner, setShowSpinner] = React.useState(true);
     const [network, setNetwork] = React.useState();
     const [networkMembers, setNetworkMembers] = React.useState();
+    const [problem, setProblem] = React.useState("");
     // const [copied, setCopied] = React.useState(false);
 
     // React.useEffect(() => {
@@ -53,24 +53,51 @@ const Comp = () => {
 
     const fetchMembers = async () => {
         const m = await API.networkMembers();
-        setNetworkMembers(m);
+        // during an update of this app the answer can be something else
+        if (Array.isArray(m)) {
+            setNetworkMembers(m.filter(Boolean));
+        }
+    }
+
+    // Shows a change only after the AVADO confirmed it: a tick that looks
+    // removed while the device still has access would be dangerous.
+    const change = async (send) => {
+        try {
+            await send();
+            await fetchMembers();
+            setProblem("");
+        } catch (e) {
+            setProblem("Your change was not saved. Reload this page and try again.");
+        }
     }
 
     React.useEffect(() => {
-        let timer;
-        API.networkStatus().then((network) => {
-            setNetwork(network);
-            fetchMembers();
-            setShowSpinner(false);
-            if (network.networkid) {
-                timer = setInterval(async () => {
-                    fetchMembers();
-                }, 5000)
+        let timer, stopped = false, loaded = false;
+        const refresh = async () => {
+            try {
+                if (!loaded) {
+                    const n = await API.networkStatus();
+                    if (n && n.networkid && n.network && n.status) {
+                        setNetwork(n);
+                        setShowSpinner(false);
+                        loaded = true;
+                    }
+                }
+                if (loaded) {
+                    await fetchMembers();
+                }
+            } catch (e) {
+                // Remote Connect is still starting, or being updated: try again
             }
-        });
+            if (!stopped) {
+                timer = setTimeout(refresh, loaded ? 5000 : 2000);
+            }
+        };
+        refresh();
 
         return (() => {
-            clearInterval(timer);
+            stopped = true;
+            clearTimeout(timer);
         })
 
     }, []);
@@ -92,28 +119,8 @@ const Comp = () => {
             </section>
         );
     }
-    const setAuth = (address, authorized) => {
-
-        // toggle UI immediately
-        const toggle = (address, authorized) => {
-            const i = networkMembers.findIndex((m) => { return m.address === address });
-            if (i !== -1) {
-                const member = networkMembers[i];
-                member.authorized = authorized;
-                const updatedNetworkMembers = update(networkMembers, { $splice: [[i, 1, member]] })
-                setNetworkMembers(updatedNetworkMembers);
-            }
-        }
-
-        console.log(`Toggle ${address}`);
-        if (authorized) {
-            API.networkAdd(address);
-            toggle(address, authorized);
-        } else {
-            API.networkRemove(address);
-            toggle(address, authorized);
-        }
-    }
+    const setAuth = (address, authorized) =>
+        change(() => authorized ? API.networkAdd(address) : API.networkRemove(address));
 
     const networkTable = () => {
         if (!networkMembers) {
@@ -135,9 +142,8 @@ const Comp = () => {
 
                             inputClassName="input is-small"
                             initialValue={member.name}
-                            endEditing={async (value) => {
-                                await API.setNodeName(member.address, { value });
-                                fetchMembers();
+                            endEditing={(value) => {
+                                change(() => API.setNodeName(member.address, { value }));
                             }}
                         />
 
@@ -147,7 +153,7 @@ const Comp = () => {
                             disabled={member.authorized}
                             className="button is-small"
                             onClick={() => {
-                                API.networkDelete(member.address)
+                                change(() => API.networkDelete(member.address));
                             }}><span>Remove</span><span className="icon is-small"><FontAwesomeIcon
                                 icon={faTrash}
                             /></span></button>
@@ -192,7 +198,7 @@ const Comp = () => {
                         <h1 className="title">Remote Connect</h1>
                     </div>
                 </div>
-                <p className="lead">Let your computer, tablet or phone reach this AVADO from anywhere. Read the <a target="_blank" rel="noopener noreferrer" href="https://docs.ava.do/getting-started/remote-connect/">setup instructions</a> first.</p>
+                <p className="lead">Let your computer, tablet or phone reach this AVADO from anywhere. Read the <a target="_blank" rel="noopener noreferrer" href="https://docs.ava.do/your-avado/connecting-to-your-avado/set-up-remote-connect-+-zerotier">setup instructions</a> first.</p>
 
                 <section className="is-medium">
                     <div className="set_setting">
@@ -213,9 +219,8 @@ const Comp = () => {
                                         <CTE
                                             inputClassName="input"
                                             initialValue={network.network.name}
-                                            endEditing={async (value) => {
-                                                API.setNetworkName(value);
-                                                console.log(`new name ${value}`)
+                                            endEditing={(value) => {
+                                                change(() => API.setNetworkName(value));
                                             }}
                                         />
                                     </td>
@@ -228,6 +233,7 @@ const Comp = () => {
                 <section className="is-medium">
                     <div className="set_setting">
                         <h3>Devices</h3>
+                        {problem && <p role="alert" className="problem">{problem}</p>}
                         {networkTable() || (<>No devices yet</>)}
                     </div>
                 </section>

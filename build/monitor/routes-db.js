@@ -1,9 +1,12 @@
 
 module.exports = (server, config) => {
 
-// Generic getter & setter
+// The names the owner gives their devices. Nothing else in the database (the
+// network ID!) may be read or changed from outside.
+const isDeviceName = (key) => /^name_[0-9a-f]{10}$/.test(key);
+
 server.post("/db/set/:name", (req, res, next) => {
-    if (!req.params.name || !req.body) {
+    if (!isDeviceName(req.params.name) || !req.body || typeof req.body.value !== "string") {
         res.send(400, "not enough parameters");
         return next();
     }
@@ -14,7 +17,7 @@ server.post("/db/set/:name", (req, res, next) => {
 });
 
 server.get("/db/get/:name", (req, res, next) => {
-    if (!req.params.name) {
+    if (!isDeviceName(req.params.name)) {
         res.send(400, "not enough parameters");
         return next();
     }
